@@ -20,13 +20,10 @@
 #include "FileWriter.h"
 #include "BucketContainer.h"
 
-#include <vtkSmartPointer.h>
-#include <vtkPoints.h>
-#include <vtkDoubleArray.h>
-
 struct oparticle {
   std::array<double,3> pos; ///< Position vector of a particle.
   std::array<double,3> vel; ///< Velocity vector of a particle.
+  double density;           ///< Neighbour-density classification value.
 };
 
 /**
@@ -41,9 +38,10 @@ class VtkDWriter : public FileWriter {
  private:
   std::string fileName;
 
-  vtkSmartPointer<vtkPoints> points;
-  vtkSmartPointer<vtkDoubleArray> velocity;
-  vtkSmartPointer<vtkDoubleArray> size;
+  std::vector<std::array<double, 3>> points;
+  std::vector<std::array<double, 3>> velocity;
+  std::vector<double> size;
+  std::vector<int> particleType;
   
   //TODO: check memory consumption...
   BucketContainer<oparticle> bc;
@@ -72,7 +70,11 @@ class VtkDWriter : public FileWriter {
     \param d Position vectors.
     \param v Velocity vectors.
   */
-  void setData(std::vector<std::array<double,3>> *d, std::vector<std::array<double,3>> *v);
+  void setData(std::vector<std::array<double,3>> *d,
+               std::vector<std::array<double,3>> *v,
+               std::vector<double> *density,
+               double sprayThreshold,
+               double bubblesThreshold);
   
   /**
     Dumps the data to the file.

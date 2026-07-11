@@ -16,80 +16,9 @@
 
 #include "FluidData.h"
 
-#include <vtkDataArray.h>
-#include <vtkPointData.h>
-#include <vtkPolyDataReader.h>
-#include <vtkCommand.h>
-//#include <vtkSelectEnclosedPoints.h>
-
 #include <array>
-
-// ErrorObserver class copied from: https://vtk.org/Wiki/VTK/Examples/Cxx/Utilities/ObserveError
-class ErrorObserver : public vtkCommand
-{
-public:
-  ErrorObserver():
-    Error(false),
-    Warning(false),
-    ErrorMessage(""),
-    WarningMessage("") {}
-
-  static ErrorObserver *New()
-  {
-    return new ErrorObserver;
-  }
-
-  bool GetError() const
-  {
-    return this->Error;
-  }
-
-  bool GetWarning() const
-  {
-    return this->Warning;
-  }
-
-  void Clear()
-  {
-    this->Error = false;
-    this->Warning = false;
-    this->ErrorMessage = "";
-    this->WarningMessage = "";
-  }
-
-  virtual void Execute(vtkObject *vtkNotUsed(caller),
-                       unsigned long event,
-                       void *calldata)
-  {
-  switch(event)
-    {
-    case vtkCommand::ErrorEvent:
-      ErrorMessage = static_cast<char *>(calldata);
-      this->Error = true;
-      break;
-    case vtkCommand::WarningEvent:
-      WarningMessage = static_cast<char *>(calldata);
-      this->Warning = true;
-      break;
-    }
-  }
-
-  std::string GetErrorMessage()
-  {
-    return ErrorMessage;
-  }
-
-  std::string GetWarningMessage()
-  {
-    return WarningMessage;
-  }
-
-private:
-  bool        Error;
-  bool        Warning;
-  std::string ErrorMessage;
-  std::string WarningMessage;
-};
+#include <iostream>
+#include "LegacyVtkIO.h"
 
 FluidData::FluidData(double xmin, double xmax, double ymin, double ymax,
                      double zmin, double zmax, double h)
@@ -106,55 +35,19 @@ void FluidData::setExclusionZone(std::string const &fileName) {
 }
 
 bool FluidData::loadFile(std::string const &fileName) {
-  vtkSmartPointer<ErrorObserver> errorObserver =
-      vtkSmartPointer<ErrorObserver>::New();
-  vtkSmartPointer<vtkPolyDataReader> reader =
-      vtkSmartPointer<vtkPolyDataReader>::New();
-
-  reader->SetFileName(fileName.c_str());
-  reader->AddObserver(vtkCommand::ErrorEvent, errorObserver);
-  reader->Update();
-  
-  if (errorObserver->GetError()){
-    std::cerr << "ERROR: the file cannot be loaded." << std::endl;
+  legacyvtk::FluidParticles input;
+  std::string error;
+  if (!legacyvtk::readDualSPHysicsFluid(fileName, input, error)) {
+    std::cerr << "ERROR: " << error << std::endl;
     return false;
   }
-  
-  vtkPolyData *output = reader->GetOutput();
 
-  vtkDataArray *points = output->GetPoints()->GetData();
-
-  vtkPointData *pointData = output->GetPointData();
-
-  vtkDataArray *pvel = pointData->GetArray("Vel");
-  vtkDataArray *rhop = pointData->GetArray("Rhop"); // Density
-
-  // vtkSmartPointer<vtkSelectEnclosedPoints> selectEnclosedPoints;
-
-  // if(exclude){
-  //   vtkSmartPointer<vtkPolyDataReader> reader =
-  //   vtkSmartPointer<vtkPolyDataReader>::New();
-  //   reader->SetFileName(exFile.c_str());
-  //   reader->Update();
-  //   vtkPolyData * exclusion = reader->GetOutput();
-
-  //   //Points inside test
-  //   selectEnclosedPoints =  vtkSmartPointer<vtkSelectEnclosedPoints>::New();
-  //   selectEnclosedPoints->Initialize(exclusion);
-  // }
-
-  for (long i = 0; i < output->GetPoints()->GetNumberOfPoints(); i++) {
-    double *p = points->GetTuple(i), *v = pvel->GetTuple(i);
-
-    // if (exclude && selectEnclosedPoints->IsInsideSurface(p)){
-    //   //nPoints--;
-    //   continue;
-    // }
-
+  for (std::size_t i = 0; i < input.positions.size(); ++i) {
+    const auto &p = input.positions[i];
     particle pi;
-    pi.pos = {p[0], p[1], p[2]};
-    pi.vel = {v[0], v[1], v[2]};
-    pi.rhop = rhop->GetTuple(i)[0];
+    pi.pos = p;
+    pi.vel = input.velocities[i];
+    pi.rhop = input.densities[i];
     bc.addElement(pi, p[0], p[1], p[2]);
   }
 

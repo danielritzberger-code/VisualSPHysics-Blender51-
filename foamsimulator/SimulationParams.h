@@ -62,6 +62,8 @@ struct SimulationParams {
     KWC, 				                        ///< Amount of diffuse material created by wave crests.
     SPRAY,                              ///< Maximum density of fluid for spray particles.
     BUBBLES,                            ///< Minumum density of fluid for bubble particles.
+    SPRAY_VELOCITY_SCALE,               ///< Initial velocity multiplier for newly classified spray.
+    SPRAY_AIR_DRAG,                     ///< Fraction of spray velocity removed per output frame.
     LIFEFIME, 				                  ///< Life time of diffuse particles.
     KB, 				                        ///< Buoyancy factor for bubble particles.
     KD; 				                        ///< Drag factor for buoyancy particles.

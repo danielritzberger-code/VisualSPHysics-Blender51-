@@ -1,40 +1,26 @@
-cmake_minimum_required(VERSION 2.8)
- 
-find_package(PythonLibs 3 REQUIRED)
-include_directories(${PYTHON_INCLUDE_DIRS})
+cmake_minimum_required(VERSION 3.16)
+project(VisualSPHysicsFoam LANGUAGES CXX)
 
-find_package(VTK COMPONENTS vtkFiltersModeling vtkIOGeometry)
-
-if (VTK_VERSION VERSION_GREATER_EQUAL "8.90.0")
-  add_definitions(-DVTK9)
-endif()
-
-include(${VTK_USE_FILE})
-
-set(SRCS FluidData.cpp VtkDWriter.cpp Ops.cpp DiffuseCalculator.cpp diffuseparticlesmodule.cpp)
- 
-add_library(diffuseparticles SHARED ${SRCS})
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(OpenMP)
-if (OPENMP_FOUND)
-    set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${OpenMP_CXX_FLAGS}")
+
+add_executable(visualsphysics_foam
+  standalone_main.cpp
+  FluidData.cpp
+  VtkDWriter.cpp
+  LegacyVtkIO.cpp
+  Ops.cpp
+  DiffuseCalculator.cpp
+)
+
+target_compile_options(visualsphysics_foam PRIVATE
+  $<$<CXX_COMPILER_ID:GNU,Clang>:-O3>
+)
+if(OpenMP_CXX_FOUND)
+  target_link_libraries(visualsphysics_foam PRIVATE OpenMP::OpenMP_CXX)
 endif()
 
-if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Ofast -fopenmp-simd -I${PYTHON_INCLUDE_DIRS}")
-   set(CXX_LDFLAGS "-lstdc++fs")
-endif()
- 
-if(VTK_LIBRARIES)
-  target_link_libraries(diffuseparticles ${VTK_LIBRARIES} ${PYTHON_LIBRARIES} ${CXX_LDFLAGS})
-else()
-  target_link_libraries(diffuseparticles vtkHybrid ${PYTHON_LIBRARIES} ${CXX_LDFLAGS})
-endif()
-
-if (WIN32)
-  set_target_properties(diffuseparticles PROPERTIES SUFFIX ".pyd")
-endif()
-
-INSTALL(TARGETS diffuseparticles DESTINATION ".")
-
-INCLUDE(CPack)
+install(TARGETS visualsphysics_foam RUNTIME DESTINATION bin)

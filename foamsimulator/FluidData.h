@@ -22,9 +22,6 @@
 #include <vector>
 #include <tuple>
 
-#include <vtkSmartPointer.h>
-#include <vtkPolyData.h>
-
 #include "BucketContainer.h"
 
 /**

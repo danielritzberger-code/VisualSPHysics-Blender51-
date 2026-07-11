@@ -18,6 +18,7 @@
 
 #include "DiffuseCalculator.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -28,29 +29,10 @@
 #include <random>
 #include <vector>
 
-#define _SILENCE_EXPERIMENTAL_FILESYSTEM_DEPRECATION_WARNING
-#include <experimental/filesystem>
-namespace fs = std::experimental::filesystem;
+#include <filesystem>
+namespace fs = std::filesystem;
 
 #include <omp.h>
-
-// VTK stuff
-
-#include <vtkDataArray.h>
-#include <vtkPointData.h>
-#include <vtkPoints.h>
-#include <vtkPolyData.h>
-#include <vtkPolyDataReader.h>
-
-#include <vtkCellArray.h>
-#include <vtkDoubleArray.h>
-#include <vtkFloatArray.h>
-
-#include <vtkSmartPointer.h>
-
-#include <vtkIntArray.h>
-#include <vtkPolyDataWriter.h>
-#include <vtkSTLWriter.h>
 
 #include "FluidData.h"
 #include "VtkDWriter.h"
@@ -505,6 +487,11 @@ void DiffuseCalculator::runSimulation() {
           }
         }
       }
+      if (diffuseDensity[i] < sp.SPRAY) {
+        diffuseVel[i][0] *= sp.SPRAY_VELOCITY_SCALE;
+        diffuseVel[i][1] *= sp.SPRAY_VELOCITY_SCALE;
+        diffuseVel[i][2] *= sp.SPRAY_VELOCITY_SCALE;
+      }
     }
 
     // Update particles
@@ -544,7 +531,10 @@ void DiffuseCalculator::runSimulation() {
       // Now we can re-clasify and calculate new positions
       if (ppDensity[i] < sp.SPRAY) { // It's spray!
         // TODO: we are avoiding external forces (like wind)
-        ppVel[i] = {{ppVel[i][0], ppVel[i][1], ppVel[i][2] + -9.81 * sp.TIMESTEP}};
+        const double damping = std::clamp(1.0 - sp.SPRAY_AIR_DRAG, 0.0, 1.0);
+        ppVel[i] = {{ppVel[i][0] * damping,
+                     ppVel[i][1] * damping,
+                     ppVel[i][2] * damping - 9.81 * sp.TIMESTEP}};
         pxd = {{pxd[0] + sp.TIMESTEP * ppVel[i][0],
                 pxd[1] + sp.TIMESTEP * ppVel[i][1],
                 pxd[2] + sp.TIMESTEP * ppVel[i][2]}};
@@ -655,7 +645,7 @@ void DiffuseCalculator::runSimulation() {
             (fs::path(sp.outputPath) / (sp.outputPreffix + seqnum + ".vtk")).generic_string();
         VtkDWriter output(vtkFilename, sp.MINX, sp.MAXX, sp.MINY, sp.MAXY,
                           sp.MINZ, sp.MAXZ, sp.h);
-        output.setData(&ppPosit, &ppVel);
+        output.setData(&ppPosit, &ppVel, &ppDensity, sp.SPRAY, sp.BUBBLES);
         output.write();
       }
 
@@ -663,66 +653,8 @@ void DiffuseCalculator::runSimulation() {
 #pragma omp section
 #endif
       if (sp.vtk_diffuse_data) {
-
-        // Save diffuse particle data
-        vtkSmartPointer<vtkPoints> dpoints = vtkSmartPointer<vtkPoints>::New();
-
-        vtkSmartPointer<vtkDoubleArray> dvels =
-            vtkSmartPointer<vtkDoubleArray>::New();
-        dvels->SetName("Velocity");
-        dvels->SetNumberOfComponents(3);
-
-        vtkSmartPointer<vtkIntArray> ids = vtkSmartPointer<vtkIntArray>::New();
-        ids->SetName("id");
-
-        vtkSmartPointer<vtkIntArray> ptype =
-            vtkSmartPointer<vtkIntArray>::New();
-        ptype->SetName("ParticleType");
-
-        vtkSmartPointer<vtkDoubleArray> density =
-            vtkSmartPointer<vtkDoubleArray>::New();
-        density->SetName("Density");
-
-        for (long i = 0; i < ppIds.size(); i++) {
-          ids->InsertNextValue(ppIds[i]);
-          int ttype = 1;
-          if (ppDensity[i] < sp.SPRAY) {
-            ttype = 0;
-          } else if (ppDensity[i] > sp.BUBBLES) {
-            ttype = 2;
-          }
-          ptype->InsertNextValue(ttype);
-          density->InsertNextValue(ppDensity[i]);
-          dpoints->InsertNextPoint(ppPosit[i].data());
-          dvels->InsertNextTuple(ppVel[i].data());
-        }
-
-        vtkSmartPointer<vtkPolyData> difpolydata =
-            vtkSmartPointer<vtkPolyData>::New();
-        difpolydata->SetPoints(dpoints);
-
-        vtkSmartPointer<vtkCellArray> vertices =
-            vtkSmartPointer<vtkCellArray>::New();
-        for (long i = 0; i < dpoints->GetNumberOfPoints(); ++i) {
-          vtkIdType pt[] = {i};
-          vertices->InsertNextCell(1, pt);
-        }
-        difpolydata->SetVerts(vertices);
-
-        difpolydata->GetPointData()->SetScalars(ids);
-        difpolydata->GetPointData()->AddArray(ptype);
-        difpolydata->GetPointData()->AddArray(dvels);
-        difpolydata->GetPointData()->AddArray(density);
-
-        std::string outFilename =
-            (fs::path(sp.outputPath) / (sp.outputPreffix + seqnum + "_diffuse.vtk")).generic_string();
-
-        vtkSmartPointer<vtkPolyDataWriter> writer =
-            vtkSmartPointer<vtkPolyDataWriter>::New();
-				writer->SetFileTypeToBinary();
-        writer->SetFileName(outFilename.c_str());
-        writer->SetInputData(difpolydata);
-        writer->Write();
+        std::cerr << "Detailed diffuse diagnostics require the legacy VTK build; "
+                     "ParticleType is already included in the standard output.\n";
       }
 
       /*
@@ -732,63 +664,8 @@ void DiffuseCalculator::runSimulation() {
 #pragma omp section
 #endif
       if (sp.vtk_fluid_data) {
-
-        vtkSmartPointer<vtkPoints> ppoints = vtkSmartPointer<vtkPoints>::New();
-
-        // int nbucket = 0;
-
-        for (auto &bucket : f.getBuckets()) { // Iterate over surrounding buckets
-          for (auto &pi : bucket) { // Iterate over each particle in the bucket
-            ppoints->InsertNextPoint(pi.pos.data());
-          }
-        }
-
-        vtkSmartPointer<vtkDoubleArray> vTrappedAir =
-            vtkSmartPointer<vtkDoubleArray>::New();
-        vtkSmartPointer<vtkDoubleArray> vCrests =
-            vtkSmartPointer<vtkDoubleArray>::New();
-        vtkSmartPointer<vtkDoubleArray> vEnergy =
-            vtkSmartPointer<vtkDoubleArray>::New();
-        vtkSmartPointer<vtkDoubleArray> vDiffuse =
-            vtkSmartPointer<vtkDoubleArray>::New();
-
-        vTrappedAir->SetName("TrappedAir");
-        vCrests->SetName("WaveCrests");
-        vEnergy->SetName("Energy");
-        vDiffuse->SetName("DiffuseParticles");
-
-        for (long i = 0; i < npoints; i++) {
-          vTrappedAir->InsertNextValue(Ita[i]);
-          vCrests->InsertNextValue(waveCrest[i]);
-          vEnergy->InsertNextValue(energy[i]);
-          vDiffuse->InsertNextValue(ndiffuse[i]);
-        }
-
-        vtkSmartPointer<vtkPolyData> ppolydata =
-            vtkSmartPointer<vtkPolyData>::New();
-        ppolydata->SetPoints(ppoints);
-
-        vtkSmartPointer<vtkCellArray> vertices =
-            vtkSmartPointer<vtkCellArray>::New();
-        for (long i = 0; i < ppoints->GetNumberOfPoints(); ++i) {
-          vtkIdType pt[] = {i};
-          vertices->InsertNextCell(1, pt);
-        }
-        ppolydata->SetVerts(vertices);
-
-        ppolydata->GetPointData()->AddArray(vTrappedAir);
-        ppolydata->GetPointData()->AddArray(vCrests);
-        ppolydata->GetPointData()->AddArray(vEnergy);
-        ppolydata->GetPointData()->AddArray(vDiffuse);
-
-        vtkSmartPointer<vtkPolyDataWriter> writer =
-            vtkSmartPointer<vtkPolyDataWriter>::New();
-        std::string outFilename =
-            (fs::path(sp.outputPath) / (sp.outputPreffix + seqnum + "_fluid.vtk")).generic_string();
-				writer->SetFileTypeToBinary();
-        writer->SetFileName(outFilename.c_str());
-        writer->SetInputData(ppolydata);
-        writer->Write();
+        std::cerr << "Fluid diagnostic VTK output is unavailable in the "
+                     "standalone build.\n";
       }
     }
 

@@ -1,5 +1,10 @@
 build/
+build*/
 foamsimulator/build/
 vtkimporter/build/
+__pycache__/
+*.py[cod]
+*.log
+blender_5_1/visualsphysics_51.zip
 \#*
 settings.json

@@ -58,6 +58,10 @@ extern "C"
     sp.outputPath = outputPath;
     sp.outputPreffix = outputPreffix;
     sp.exclusionZoneFile = exclusionZoneFile;
+    // Preserve the original behaviour for the legacy Python module. The
+    // Blender 5.1 standalone generator exposes both values through its INI.
+    sp.SPRAY_VELOCITY_SCALE = 1.0;
+    sp.SPRAY_AIR_DRAG = 0.0;
       
     DiffuseCalculator dc(sp);
     dc.runSimulation();
