@@ -1,0 +1,15 @@
+schema_version = "1.0.0"
+
+id = "visualsphysics_51"
+version = "2.1.2"
+name = "VisualSPHysics 5.1"
+tagline = "Generate, import, and render DualSPHysics surfaces and foam"
+maintainer = "VisualSPHysics contributors; Blender 5.1 compatibility port"
+type = "add-on"
+
+website = "https://github.com/EPhysLab-UVigo/VisualSPHysics"
+blender_version_min = "5.1.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
